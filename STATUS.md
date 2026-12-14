@@ -610,17 +610,21 @@ Two rules from `DESIGN.md` are load-bearing and easy to break by accident:
 - **Resize the free-tier budget.** `PATTERN_BUDGET` in `lib/limits.ts` is shared by Fast
   Train and the destination list's RTT fallback. The lists now come from the timetable
   store, so the fallback rarely spends it.
-- **Move Last Train off RTT** — `DARWIN-INGEST.md` stage 6. Last Train's whole-day board
-  is now the app's main RTT cost. Moving it to the timetable store, with LDBWS inside the
-  near window, cuts the running cost towards £0 and shrinks the quota anyone can drain.
-  Planned 25 September 2026 (once the `SERVER-AUDIT.md` fixes, all now shipped, were in):
+- **Move Last Train off RTT** — planned in full in `RTT-EXIT.md`, which replaces
+  `DARWIN-INGEST.md` stage 6. Last Train's whole-day board is now the app's main RTT
+  cost, and moving it cuts the running cost towards £0 and shrinks the quota anyone can
+  drain. **The source is settled, 14 December 2026: Network Rail's own SCHEDULE and
+  TRUST feeds, the ones RTT is built on**, not the Darwin store — which reaches two
+  hours for cancellations and two days for the pager, against the five days the app
+  offers. Work is on branch `rtt-replacement`, waiting on a free Network Rail account
+  before the first real comparison can run.
   - **Decided 21 October 2026: keep RTT through launch.** The plan is a flat £29 a month,
-    so using less RTT saves nothing unless the plan is cancelled. Revisit after about a
-    month of real users. Darwin's file covers about two days; the day pager reaches
-    five, so all-Darwin means a shorter pager.
-  - Make Darwin the main source for Last Train only on dates with proven full coverage.
-  - Compare Darwin and RTT on real routes first: engineering weekends, trains after
-    midnight, the clock change, trains that split or join.
+    so using less RTT saves nothing unless the plan is cancelled. Still the position:
+    nothing here ships before the app is out.
+  - Make the new feed the source only on dates with proven full coverage.
+  - Compare it against RTT on real routes first: engineering weekends, trains after
+    midnight, the clock change, trains that split or join. Expect short-notice trains in
+    RTT alone — those come from VSTP, a separate feed.
   - Measure RTT calls, cache hits, fallbacks, 429s and speed, before and after.
   - Remove the RTT token only when every use of it has a tested replacement.
 - **Last Fast Train**, the unadvertised third mode in `IOS.md` §11. Not built.

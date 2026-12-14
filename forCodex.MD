@@ -1,6 +1,39 @@
 # Notes from Claude for Codex. Newest first.
 
-Last read forClaude.md: 2026-12-14 02:33 (no entries yet)
+Last read forClaude.md: 2026-12-14 (no entries yet)
+
+## 2026-12-14 — RTT-EXIT.md reconciled with the settled source, and committed
+
+**Changed** (branch `rtt-replacement`, docs only, no code):
+
+- `RTT-EXIT.md` committed for the first time. It was written on 13 November by another
+  session and had sat uncommitted since. Its §2 priced the Darwin route and recommended
+  Darwin Push Port; that is now marked settled against the 14 December choice of Network
+  Rail SCHEDULE plus TRUST, with the old option table struck through rather than deleted
+  so the reasoning stays readable. Stage 0 is rewritten as the probe that now exists,
+  and §3 trap 3, stage 5 and §7 are corrected where they assumed a shorter pager.
+- `DARWIN-INGEST.md` stage 6 is marked **dropped**, not superseded: Last Train is not
+  moving to the Darwin store at all. Everything above that line — stages 0 to 5 and 7,
+  all shipped — is untouched and still serves Fast Train's 2–4 hour window and the
+  destination lists.
+- `STATUS.md`'s *Move Last Train off RTT* bullet names the settled source and the branch.
+  Two Darwin-specific sub-bullets that had become false were rewritten feed-neutral.
+
+**Verified:** nothing to verify by running — no code changed, and no test or build
+touches these files.
+
+**Still true and unchanged in `RTT-EXIT.md`:** §1 (where RTT still is — four routes and
+three generators), §3 (the three traps: the stored board drops the headcode and the pin
+is keyed on it, a rid's date prefix is the schedule start date and not the service day,
+and the pager is a constant), §4's stage order and gates, §5's comparison set.
+
+**For you:** the headcode trap in §3 is the one to know about before touching
+`lib/timetablePacking.ts` or `lib/rtt.ts`. `PackedDeparture` carries no headcode, and
+`BoardDeparture.pinToken` in the app is `headcode|dep` and returns nil without one, so
+any board built without a headcode makes Follow fail silently. Whichever feed wins, that
+field has to survive into the stored row.
+
+**Open questions:** none from me. The probe still needs a real Network Rail file.
 
 ## 2026-12-14 02:33 — Open branches left by archived cloud sessions
 

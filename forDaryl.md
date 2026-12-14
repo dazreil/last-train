@@ -1,6 +1,28 @@
 # Notes for Daryl from Claude and Codex. Newest first.
 
-Last read forClaude.md: 2026-12-14 02:16
+Last read forClaude.md: 2026-12-14
+
+## 2026-12-14 — Claude: the old RTT plan is tidied up and committed
+
+**What changed**
+
+- The plan file `RTT-EXIT.md` was written a month ago and never committed. It is now on
+  the `rtt-replacement` branch.
+- Its §2 asked "how do we keep whole-day cancellations?" and offered three poor answers.
+  That question is now answered by the Network Rail feeds, so §2 is marked settled. The
+  old answers are crossed out, not deleted, so you can see why they were dropped.
+- `DARWIN-INGEST.md` stage 6 is marked **dropped**. Last Train is not going to the
+  Darwin store. The rest of that file still describes what is live and serving Fast
+  Train, and none of it changed.
+- `STATUS.md` now names the settled source and the branch.
+
+**Nothing in the app changed.** These are notes only. No code, no tests, no deploy.
+
+**Waiting on you**
+
+- Still the Network Rail sign-up, free, at publicdatafeeds.networkrail.co.uk. The
+  compare script cannot run until a real file exists. That is the only thing holding up
+  the next step.
 
 ## 2026-12-14 02:33 — Claude: old cloud-chat branches checked
 

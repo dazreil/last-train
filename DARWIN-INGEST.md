@@ -775,6 +775,20 @@ Whole-day board from the store, live overlay from LDBWS inside the near window.
 Red still means last train, and it still comes from the timetable rather than a
 guess.
 
+**Dropped, 14 December 2026. Last Train is not moving to this store.** See
+`RTT-EXIT.md`, which replaces this stage.
+
+Two costs this stage does not account for. An LDBWS overlay only reaches two hours,
+while an RTT line-up marks a cancellation for the whole service day — and Last Train's
+subject is usually a departure further off than two hours, so the overlay is not a
+like-for-like replacement. And the file reaches one or two days ahead where the day
+pager reaches five.
+
+Last Train goes instead to the feeds RTT itself is built on, Network Rail's SCHEDULE and
+TRUST, which carry five days and whole-day cancellations. **Nothing above this line
+changes.** Stages 0 to 5 and 7 are shipped and still serve Fast Train's 2–4 hour window
+and the destination lists, which is what they were built for.
+
 ### Stage 7 — Automate and watch it
 
 Two halves, and they fail differently.
