@@ -5,6 +5,8 @@ import { findStationByCrs } from './nationalStations.ts';
 import {
   ageSecondsOf,
   boardKey,
+  dayKey,
+  decodeBoard,
   indexKey,
   judgeMissingBoard,
   META_KEY,
@@ -110,7 +112,12 @@ export async function timetableBoard(
     if (!meta) return { status: 'missing', meta: null, reason: 'unpublished' };
 
     const snapshotId = meta.keyed === 'snapshot' ? meta.timetableId : null;
-    const packed = await redis.get<string>(boardKey(crs, serviceDate, snapshotId));
+    // Two layouts: one hash per day of gzipped boards, or, before that, one key per
+    // board of packed text. Meta says which, so a snapshot of either reads correctly.
+    const hashed = meta.layout === 'day-hash' && snapshotId;
+    const packed = hashed
+      ? await redis.hget<string>(dayKey(snapshotId, serviceDate), crs.toUpperCase())
+      : await redis.get<string>(boardKey(crs, serviceDate, snapshotId));
     const ageSeconds = ageSecondsOf(meta, now);
     const status = ageSeconds > STALE_AFTER_SECONDS ? 'stale' : 'ok';
 
@@ -122,7 +129,7 @@ export async function timetableBoard(
       return { status: 'missing', meta, reason: verdict };
     }
 
-    const services = unpackBoard(packed).map((departure) =>
+    const services = (hashed ? decodeBoard(packed) : unpackBoard(packed)).map((departure) =>
       toNormalizedService(departure, crs.toUpperCase(), serviceDate, meta.operators ?? {}, nameOf)
     );
     return { status, services, meta, ageSeconds };

@@ -438,8 +438,9 @@ A shared store caps how much one request may carry, and Clapham Junction is the
 board that finds it: 1,950 departures, **212 KiB packed**. The Upstash limit is
 1 MiB. It clears it with room, so the one-read design survives.
 
-**Do not gzip yet.** It would save 19 MiB a day, and the headroom does not need
-it. Compression costs readability — a board you cannot read in a terminal is a
+**Do not gzip yet.** *(Superseded 14 December 2026: six days did not fit, so boards
+are now gzipped in one hash per day. See `RTT-EXIT.md` stage 0b.)* It would save
+19 MiB a day, and the headroom does not need it. Compression costs readability — a board you cannot read in a terminal is a
 board you cannot debug — and it stays a one-line change for the day the numbers
 get tight.
 
@@ -774,6 +775,20 @@ it never moved to LDBWS. The timetable gives it one.
 Whole-day board from the store, live overlay from LDBWS inside the near window.
 Red still means last train, and it still comes from the timetable rather than a
 guess.
+
+**Dropped, 14 December 2026. Last Train is not moving to this store.** See
+`RTT-EXIT.md`, which replaces this stage.
+
+Two costs this stage does not account for. An LDBWS overlay only reaches two hours,
+while an RTT line-up marks a cancellation for the whole service day — and Last Train's
+subject is usually a departure further off than two hours, so the overlay is not a
+like-for-like replacement. And the file reaches one or two days ahead where the day
+pager reaches five.
+
+Last Train goes instead to the feeds RTT itself is built on, Network Rail's SCHEDULE and
+TRUST, which carry five days and whole-day cancellations. **Nothing above this line
+changes.** Stages 0 to 5 and 7 are shipped and still serve Fast Train's 2–4 hour window
+and the destination lists, which is what they were built for.
 
 ### Stage 7 — Automate and watch it
 

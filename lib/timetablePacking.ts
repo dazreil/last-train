@@ -26,6 +26,8 @@
  * do not add a variable-length field to it.
  */
 
+import { gunzipSync, gzipSync } from 'node:zlib';
+
 import type { NormalizedService, NormalizedStop } from './darwin.ts';
 
 /** `.` where a passenger may get off, `u` where the train will not put them down. */
@@ -100,6 +102,38 @@ export const boardKey = (crs: string, serviceDate: string, snapshotId?: string |
  */
 export const indexKey = (snapshotId: string, serviceDate: string): string =>
   `tt:index:${snapshotId}:${serviceDate}`;
+
+/**
+ * Where a day's boards live in the `day-hash` layout: one hash per snapshot and service
+ * day, one field per station, the value an `encodeBoard` string.
+ *
+ * **Why one hash rather than a key per board.** Six service days is about 10,000 boards.
+ * A key each cost a write, a check and an expiry apiece, about 30,000 commands a night,
+ * which is most of the store's free 500,000 a month on its own. A hash takes a whole
+ * day's boards in a few dozen writes and expires in one. Reading a board is still one
+ * command, `HGET` in place of `GET`.
+ */
+export const dayKey = (snapshotId: string, serviceDate: string): string =>
+  `tt:day:${snapshotId}:${serviceDate}`;
+
+/**
+ * A board as it is stored in the `day-hash` layout: the packed text, gzipped, in base64.
+ *
+ * Gzip because six days packed is about 160 MiB and the store holds 256, with the old
+ * snapshot still in it while the new one is written. Gzipped it is about 8 MiB a day.
+ * Base64 because the store speaks JSON over HTTP, which carries text, not bytes; that
+ * costs a third back, and six days still come to about 62 MiB.
+ *
+ * Every value starts `H4sI`, the gzip header in base64, so it can never be mistaken
+ * for a number or JSON by the client's automatic decoding.
+ */
+export const encodeBoard = (departures: PackedDeparture[]): string =>
+  gzipSync(packBoard(departures)).toString('base64');
+
+export function decodeBoard(value: string | null | undefined): PackedDeparture[] {
+  if (!value) return [];
+  return unpackBoard(gunzipSync(Buffer.from(value, 'base64')).toString('utf8'));
+}
 
 export const packIndex = (crsCodes: Iterable<string>): string =>
   [...new Set([...crsCodes].map((crs) => crs.toUpperCase()))].sort().join(',');
@@ -192,6 +226,20 @@ export interface TimetableMeta {
   keyed?: 'snapshot';
   /** Departures per service day, so a day that is only partly in the file shows up. */
   departuresByDate?: Record<string, number>;
+  /**
+   * Which file each service day was built from. Darwin's timetable reaches a day or two;
+   * Network Rail's SCHEDULE extract fills the rest of the pager. Absent on older snapshots,
+   * which are all Darwin.
+   */
+  sources?: Record<string, 'darwin' | 'schedule'>;
+  /** The SCHEDULE extract's own timestamp, when any day came from it. */
+  scheduleId?: string;
+  /**
+   * `day-hash` when boards sit in one hash per day (`dayKey`), each `encodeBoard`d.
+   * Absent: one key per board (`boardKey`), packed text. The reader follows this field,
+   * so a snapshot of either layout reads correctly.
+   */
+  layout?: 'day-hash';
 }
 
 /** One departure line. Tabs and newlines are the only reserved characters. */
