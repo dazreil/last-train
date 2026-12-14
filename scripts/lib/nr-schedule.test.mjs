@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { readSchedule, runsOn, scheduleOn, departuresAt, boardFor, resolveStations } from './nr-schedule.mjs';
+import { readSchedule, readWindow, runsOn, scheduleOn, departuresAt, boardFor, resolveStations, journeyOf, scheduleJourneys } from './nr-schedule.mjs';
+import { buildBoards } from './darwin-board.mjs';
 
 const tiplocs = new Map([
   ['SOTEND', { crs: 'SOC', name: 'Southend Central' }],
@@ -152,4 +153,94 @@ test("Darwin's reference names a platform group the extract leaves bare", () => 
   assert.deepEqual(map.get('LIVSTLL'), { crs: 'LST', name: 'London Liverpool Street', via: 'darwin' });
   // A Darwin CRS the app does not know is not used.
   assert.equal(map.get('ZZZZZ').crs, null);
+});
+
+/* ------------------------------------------------------- the nightly build */
+
+test('a journey has the shape the Darwin board builder reads', () => {
+  const j = journeyOf(train(), '2026-12-15', tiplocs, (crs) => `name of ${crs}`);
+  assert.equal(j.rid, '20261215C12345');
+  assert.equal(j.serviceDate, '2026-12-15');
+  assert.equal(j.toc, 'CC');
+  assert.equal(j.destinationName, 'name of FST');
+  assert.deepEqual(j.calls.map((c) => c.crs), ['SOC', 'LES', 'BKG', 'FST']);
+  // Rolled over midnight between Leigh and Barking.
+  assert.equal(j.calls[2].departureInstant, '2026-12-16T00:11:00');
+  assert.equal(j.calls.at(-1).departureInstant, null);
+});
+
+test('a train leaving before 03:00 belongs to the service day before', () => {
+  const j = journeyOf(train({ dep: '0130', stops: [
+    { tiploc_code: 'SOTEND', public_departure: '0130', activity: 'TB' },
+    { tiploc_code: 'FENCHRS', public_arrival: '0230', activity: 'TF' },
+  ] }), '2026-12-16', tiplocs);
+  assert.equal(j.serviceDate, '2026-12-15');
+});
+
+test('a station the app does not know is dropped, but its midnight still counts', () => {
+  const j = journeyOf(train({ stops: [
+    { tiploc_code: 'SOTEND', public_departure: '2350', activity: 'TB' },
+    { tiploc_code: 'NOWHERE', public_arrival: '0005', public_departure: '0006', activity: 'T ' },
+    { tiploc_code: 'BARKING', public_arrival: '0010', public_departure: '0011', activity: 'T ' },
+    { tiploc_code: 'MYSTERY', public_arrival: '0030', activity: 'TF' },
+  ] }), '2026-12-15', tiplocs);
+  assert.deepEqual(j.calls.map((c) => c.crs), ['SOC', 'BKG']);
+  assert.equal(j.calls[1].arrivalInstant, '2026-12-16T00:10:00');
+  assert.equal(j.destinationName, 'Barking');
+});
+
+test('runs-as-required, buses and ships', () => {
+  const q = train();
+  q.schedule_segment.CIF_operating_characteristics = 'DQ';
+  assert.equal(journeyOf(q, '2026-12-15', tiplocs).isConditional, true);
+  assert.equal(journeyOf(train(), '2026-12-15', tiplocs).isConditional, false);
+  assert.equal(journeyOf(train({ status: 'B' }), '2026-12-15', tiplocs).isBus, true);
+  assert.equal(journeyOf(train({ status: 'S' }), '2026-12-15', tiplocs), null);
+  assert.equal(journeyOf(train({ status: 'F' }), '2026-12-15', tiplocs), null);
+});
+
+test('boards from the extract: overlays, cancellations, set-down stops', () => {
+  const byUid = new Map([
+    ['C12345', [train(), train({ stp: 'C', from: '2026-12-17', to: '2026-12-17' })]],
+    ['C99999', [train({ uid: 'C99999', dep: '2200', stops: [
+      { tiploc_code: 'SOTEND', public_departure: '2200', activity: 'TB' },
+      { tiploc_code: 'LEIGHOS', public_arrival: '2205', public_departure: '2206', activity: 'D ' },
+      { tiploc_code: 'FENCHRS', public_arrival: '2300', activity: 'TF' },
+    ] })]],
+  ]);
+  const builder = buildBoards();
+  const stats = scheduleJourneys({ byUid, tiplocs }, ['2026-12-16', '2026-12-17'], (j) => builder.add(j));
+  const boards = builder.finish();
+
+  assert.equal(stats.journeys, 3); // C12345 on the 16th, C99999 on both days
+  assert.deepEqual(boards.get('SOC|2026-12-16').departures.map((d) => d.dep), [1320, 1410]);
+  assert.deepEqual(boards.get('SOC|2026-12-17').departures.map((d) => d.rid), ['20261217C99999']);
+  // Set down only at Leigh: not on Leigh's board.
+  assert.deepEqual(boards.get('LES|2026-12-16').departures.map((d) => d.rid), ['20261216C12345']);
+  // The 23:30 reaches Barking at 00:11 the next morning, on the 16th's board.
+  assert.equal(boards.get('BKG|2026-12-16').departures[0].dep, 1440 + 11);
+});
+
+test('the window reader drops what cannot run and keeps cancellations', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nr-window-'));
+  const path = join(dir, 'w.json.gz');
+  const rows = [
+    { JsonTimetableV1: { timestamp: 1 } },
+    { TiplocV1: { tiploc_code: 'SOTEND', crs_code: 'SOC', description: 'Southend Central' } },
+    { TiplocV1: { tiploc_code: 'FENCHRS', crs_code: 'FST', description: 'London Fenchurch Street' } },
+    { JsonAssociationV1: { main_train_uid: 'C1', assoc_train_uid: 'C2' } },
+    { JsonScheduleV1: train({ uid: 'C1' }) },
+    { JsonScheduleV1: train({ uid: 'C2', from: '2026-11-01', to: '2026-11-30' }) },
+    { JsonScheduleV1: train({ uid: 'C3', status: 'F' }) },
+    { JsonScheduleV1: { ...train({ uid: 'C1', stp: 'C', from: '2026-12-17', to: '2026-12-17' }), train_status: ' ' } },
+    { EOF: true },
+  ];
+  writeFileSync(path, gzipSync(rows.map((r) => JSON.stringify(r)).join('\n')));
+  const ex = await readWindow(path, { from: '2026-12-15', to: '2026-12-18' });
+  assert.deepEqual([...ex.byUid.keys()], ['C1']);
+  assert.equal(ex.byUid.get('C1').length, 2);
+  assert.equal(scheduleOn(ex.byUid.get('C1'), '2026-12-17'), null);
+  // Public stops only, slimmed.
+  assert.deepEqual(Object.keys(ex.byUid.get('C1')[0].schedule_segment.schedule_location[0]).sort(),
+    ['activity', 'platform', 'public_arrival', 'public_departure', 'tiploc_code']);
 });

@@ -83,7 +83,10 @@ jobs:
         if: ${{ steps.current.outputs.skip != 'true' }}
         run: npm test
 
-      - name: Publish today's boards
+      # Today and tomorrow from Darwin; the rest of the five-day pager from Network Rail's
+      # SCHEDULE extract (RTT-EXIT.md stage 0). The extract is about 157 MB and is
+      # downloaded fresh each run.
+      - name: Publish the boards
         id: publish
         if: ${{ steps.current.outputs.skip != 'true' }}
         env:
@@ -94,9 +97,11 @@ jobs:
           DARWIN_S3_SECRET_KEY: ${{ secrets.DARWIN_S3_SECRET_KEY }}
           KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
           KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
+          NROD_USERNAME: ${{ secrets.NROD_USERNAME }}
+          NROD_PASSWORD: ${{ secrets.NROD_PASSWORD }}
         run: |
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
-            scripts/darwin-publish.mjs --bucket \
+            scripts/darwin-publish.mjs --bucket --schedule \
             ${{ inputs.dryRun && '--dry-run' || '' }}
 
       # The job exiting zero is not proof of anything: a run that found nothing
@@ -128,3 +133,12 @@ jobs:
             }
             console.log(`OK: ${h.timetableId}, ${h.ageHours}h old, ${h.boardCount} boards, days ${h.serviceDates.join(" ")}`);
           ' "$body" "${{ steps.publish.outputs.timetable_id }}"
+
+      # The Darwin days are published even when the Network Rail extract could not be had,
+      # because today matters more than day five. But the run is then not a success: this
+      # fails it, so the usual failure email goes out.
+      - name: Were the later days added?
+        if: ${{ steps.current.outputs.skip != 'true' && steps.publish.outputs.schedule != 'ok' }}
+        run: |
+          echo "::error::Network Rail SCHEDULE was not added (${{ steps.publish.outputs.schedule }}). Only Darwin's days were published. See the publish step's warning."
+          exit 1

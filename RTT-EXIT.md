@@ -192,6 +192,49 @@ Gate: most trains match on identity and time, and every difference is explained 
 short-notice trains are expected to appear in RTT alone. A spread of unexplained
 differences stops this here, before the nightly job is built on it.
 
+### Stage 0b — Days 2 to 5 in the nightly job
+
+**Built, 14 December 2026**, on branch `rtt-replacement`. Not yet run in GitHub Actions.
+
+- `scripts/darwin-publish.mjs --schedule` adds every service day up to five days ahead
+  that Darwin's file does not cover in full. The days are built from the SCHEDULE
+  extract, through the same `buildBoards` as the Darwin days, so they are packed the
+  same way. Darwin wins every day it covers in full. If Darwin holds only part of a
+  day, the SCHEDULE day replaces it.
+- If the extract cannot be had, the Darwin days are still published, and a later
+  workflow step fails the run so the failure email goes out.
+- `meta.sources` names the file behind each day, and `meta.scheduleId` names the
+  extract. When the extract is used, its id is part of `timetableId`
+  (`20261214020500-s1797208306`), so a re-run with a newer extract never writes into
+  the live snapshot.
+
+**The store layout had to change.** Six days of one key per board did not fit the
+Upstash free plan (256 MB, 500,000 commands a month): about 160 MiB per snapshot,
+twice that while the old snapshot is retired, and about 30,000 commands a night. Now
+(`meta.layout: 'day-hash'`):
+
+- one hash per snapshot and day (`dayKey`), one field per station;
+- each board gzipped and base64-encoded (`encodeBoard`, `decodeBoard`).
+
+Measured on the real extract: four SCHEDULE days are 102.9 MiB packed and 40.3 MiB
+stored. Six days are about 60 MiB. A whole publish is about 135 commands, not
+30,000. `lib/timetable.ts` reads both layouts, so the old snapshot still reads
+while it is retired.
+
+**Deploy order.** The app must be deployed with the new reader before the job
+publishes the new layout. Both arrive with one merge to `main`. Do not merge while
+the job runs (03:20 and 06:20 UTC).
+
+Proved against an in-memory stand-in for the Upstash REST API:
+
+- a publish over an old-layout snapshot;
+- a re-run with the same inputs;
+- a Darwin-only run that retires a day-hash snapshot;
+- the dev app reading a SCHEDULE day through `/api/v2/destinations`
+  (`x-source: timetable`, Southend 210 trains).
+
+Not yet proved against the real store or with a real Darwin file beside the extract.
+
 ### Stage 1 — Carry the headcode
 
 One field through the format, the ingest and the reader. Per §3 trap 1.

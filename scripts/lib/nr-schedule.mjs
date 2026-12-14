@@ -29,6 +29,8 @@ import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
 
+import { _internals as darwinParse } from './darwin-parse.mjs';
+
 /**
  * The full extract, every operator. The endpoint answers with a redirect to a
  * short-lived signed S3 URL; fetch drops the credentials when it follows it.
@@ -384,4 +386,205 @@ export function boardFor({ byUid, tiplocs }, crs, serviceDate) {
   return board.sort((a, b) => a.dep - b.dep);
 }
 
-export const _internals = { minutesOf, setDownOnly, STP_ORDER };
+/* ------------------------------------------------------- the nightly build */
+
+/**
+ * Trains the app shows. Ships (`S`, `4`) are passenger services in the file, but the
+ * Darwin build drops them too, so the two halves of a snapshot agree.
+ */
+const BOARD_STATUS = new Set(['P', '1', 'B', '5']);
+
+/** The fields the nightly build reads from one stop. Everything else is dropped. */
+const slimStop = (l) => ({
+  tiploc_code: l.tiploc_code,
+  public_arrival: l.public_arrival || null,
+  public_departure: l.public_departure || null,
+  platform: l.platform || null,
+  activity: l.activity || null,
+});
+
+/**
+ * Stream the whole file, keeping what could run between `from` and `to`.
+ *
+ * For every station, not a few, so memory is the constraint. Three things keep it
+ * down: a schedule whose dates miss the window is dropped as it arrives; a
+ * permanent schedule that is not a passenger train is dropped (short-term ones are
+ * kept whatever they are, because a cancellation carries no status and still has
+ * to beat the permanent train); and each kept schedule keeps only its public stops
+ * and the handful of fields the build reads.
+ *
+ * `from` should be a day before the first service date wanted: a sleeper in the
+ * small hours left its origin the evening before.
+ */
+export async function readWindow(path, { knownCrs, darwin, from, to }) {
+  const raw = [];
+  let tiplocs = null;
+  const byUid = new Map();
+  const stats = { lines: 0, tiplocs: 0, schedules: 0, kept: 0, header: null };
+
+  const input = createReadStream(path);
+  const stream = path.endsWith('.gz') ? input.pipe(createGunzip()) : input;
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+
+  for await (const line of lines) {
+    stats.lines += 1;
+    if (!line) continue;
+    // Most lines are schedules; peek before paying for a parse of an association.
+    if (line.startsWith('{"JsonAssociationV1"')) continue;
+    const record = JSON.parse(line);
+
+    if (record.JsonTimetableV1) {
+      stats.header = record.JsonTimetableV1;
+    } else if (record.TiplocV1) {
+      stats.tiplocs += 1;
+      raw.push(record.TiplocV1);
+    } else if (record.JsonScheduleV1) {
+      stats.schedules += 1;
+      const s = record.JsonScheduleV1;
+      if (s.transaction_type && s.transaction_type !== 'Create') continue;
+      if (s.schedule_end_date < from || s.schedule_start_date > to) continue;
+      if (s.CIF_stp_indicator === 'P' && !BOARD_STATUS.has(s.train_status)) continue;
+
+      const segment = s.schedule_segment;
+      const stops = (segment?.schedule_location ?? [])
+        .filter((l) => l.public_arrival || l.public_departure)
+        .map(slimStop);
+      stats.kept += 1;
+      list(byUid, s.CIF_train_uid).push({
+        CIF_train_uid: s.CIF_train_uid,
+        CIF_stp_indicator: s.CIF_stp_indicator,
+        schedule_start_date: s.schedule_start_date,
+        schedule_end_date: s.schedule_end_date,
+        schedule_days_runs: s.schedule_days_runs,
+        train_status: s.train_status,
+        atoc_code: s.atoc_code || null,
+        ...(segment && {
+          schedule_segment: {
+            signalling_id: segment.signalling_id || null,
+            CIF_operating_characteristics: segment.CIF_operating_characteristics || null,
+            schedule_location: stops,
+          },
+        }),
+      });
+    }
+  }
+
+  tiplocs = resolveStations(raw, knownCrs, darwin);
+  return { tiplocs, byUid, stats };
+}
+
+/** "0612" -> "06:12", the shape Darwin's times take. */
+const clockText = (hhmm) => `${hhmm.slice(0, 2)}:${hhmm.slice(2, 4)}`;
+
+/**
+ * One schedule on one run date, as the journey `scripts/lib/darwin-board.mjs` builds
+ * boards from. Null when it is not a train the app shows.
+ *
+ * Deliberately the same shape `parseTimetable` hands `onJourney`, so a SCHEDULE day
+ * and a Darwin day go through one board builder and cannot be packed differently.
+ * The rules are Darwin's too:
+ *
+ *   - Times are public times, rolled over midnight whenever one reads earlier than
+ *     the one before it, as `resolveTimes` does.
+ *   - A stop with no station the app knows is dropped. The journey ends at its last
+ *     known station, which then names the destination.
+ *   - Who may board and alight comes from the activity codes, through the same
+ *     `passengerUse`.
+ *   - The service day is the one the first departure falls in, 03:00 to 02:59.
+ *
+ * `nameOf(crs, tiploc)` names a stop; Darwin's reference names are the ones to use,
+ * so a destination reads the same on day 1 and day 2.
+ *
+ * `rid` is the run date and the UID, `20261217C01065`. A Darwin rid is fifteen
+ * digits; a UID starts with a letter, so the two can never collide.
+ */
+export function journeyOf(schedule, runDate, tiplocs, nameOf = null) {
+  if (!BOARD_STATUS.has(schedule.train_status)) return null;
+  const segment = schedule.schedule_segment;
+  if (!segment) return null;
+
+  const calls = [];
+  let previous = null;
+  let dayOffset = 0;
+  const stamp = (hhmm) => {
+    if (!hhmm) return null;
+    const minute = minutesOf(hhmm);
+    if (previous !== null && minute < previous) dayOffset += 1;
+    previous = minute;
+    return `${addDays(runDate, dayOffset)}T${clockText(hhmm)}:00`;
+  };
+
+  for (const stop of segment.schedule_location) {
+    // Stamped before the station check, so a midnight crossed at a stop the app
+    // does not know is still counted.
+    const arrivalInstant = stamp(stop.public_arrival);
+    const departureInstant = stamp(stop.public_departure);
+    const station = tiplocs.get(stop.tiploc_code);
+    if (!station?.crs) continue;
+    const use = darwinParse.passengerUse(stop.activity);
+    calls.push({
+      crs: station.crs,
+      tiploc: stop.tiploc_code,
+      name: nameOf?.(station.crs, stop.tiploc_code) ?? station.name,
+      pta: stop.public_arrival ? clockText(stop.public_arrival) : null,
+      ptd: stop.public_departure ? clockText(stop.public_departure) : null,
+      arrivalInstant,
+      departureInstant,
+      platform: stop.platform,
+      canBoard: use.canBoard,
+      canAlight: use.canAlight,
+    });
+  }
+  if (calls.length < 2) return null;
+
+  // The terminus is an arrival, whatever the file says it does there.
+  const last = calls.at(-1);
+  last.ptd = null;
+  last.departureInstant = null;
+
+  const first = calls[0].departureInstant ?? calls[0].arrivalInstant;
+  const serviceDate = Number(first.slice(11, 13)) < 3 ? addDays(first.slice(0, 10), -1) : first.slice(0, 10);
+
+  return {
+    rid: `${runDate.replaceAll('-', '')}${schedule.CIF_train_uid}`,
+    uid: schedule.CIF_train_uid,
+    trainId: segment.signalling_id,
+    toc: schedule.atoc_code,
+    isBus: BUS_STATUS.has(schedule.train_status),
+    // `Q` in the operating characteristics: runs as required. Darwin's `qtrain`.
+    isConditional: (segment.CIF_operating_characteristics ?? '').includes('Q'),
+    originName: calls[0].name,
+    destinationName: last.name,
+    serviceDate,
+    calls,
+  };
+}
+
+/**
+ * Every journey whose service day is one of `serviceDates`, handed to `onJourney`.
+ *
+ * Each UID is asked about every run date from the day before the first service date
+ * to the last one: a train leaving its origin late the evening before can still
+ * reach a station inside the first day's 03:00.
+ */
+export function scheduleJourneys({ byUid, tiplocs }, serviceDates, onJourney, { nameOf } = {}) {
+  const wanted = new Set(serviceDates);
+  const sorted = [...wanted].sort();
+  const runDates = [];
+  for (let d = addDays(sorted[0], -1); d <= sorted.at(-1); d = addDays(d, 1)) runDates.push(d);
+
+  const stats = { journeys: 0, cancelled: 0 };
+  for (const schedules of byUid.values()) {
+    for (const runDate of runDates) {
+      const schedule = scheduleOn(schedules, runDate);
+      if (!schedule) continue;
+      const journey = journeyOf(schedule, runDate, tiplocs, nameOf);
+      if (!journey || !wanted.has(journey.serviceDate)) continue;
+      stats.journeys += 1;
+      onJourney(journey);
+    }
+  }
+  return stats;
+}
+
+export const _internals = { minutesOf, setDownOnly, STP_ORDER, BOARD_STATUS };

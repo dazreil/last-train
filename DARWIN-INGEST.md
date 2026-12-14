@@ -438,8 +438,9 @@ A shared store caps how much one request may carry, and Clapham Junction is the
 board that finds it: 1,950 departures, **212 KiB packed**. The Upstash limit is
 1 MiB. It clears it with room, so the one-read design survives.
 
-**Do not gzip yet.** It would save 19 MiB a day, and the headroom does not need
-it. Compression costs readability — a board you cannot read in a terminal is a
+**Do not gzip yet.** *(Superseded 14 December 2026: six days did not fit, so boards
+are now gzipped in one hash per day. See `RTT-EXIT.md` stage 0b.)* It would save
+19 MiB a day, and the headroom does not need it. Compression costs readability — a board you cannot read in a terminal is a
 board you cannot debug — and it stays a one-line change for the day the numbers
 get tight.
 

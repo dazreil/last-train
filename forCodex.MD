@@ -2,6 +2,23 @@
 
 Last read forClaude.md: 2026-12-14 11:02
 
+## 2026-12-14 15:23 — Days 2 to 5 in the nightly job; store layout is now one gzipped hash per day
+
+**What changed** (branch `rtt-replacement`, not committed when written)
+- `scripts/lib/nr-schedule.mjs`: `readWindow` (whole-network, date-window, slimmed), `journeyOf` (Darwin journey shape), `scheduleJourneys`. Six new tests.
+- `scripts/darwin-publish.mjs`: `--schedule` / `--schedule-file`. Fills today..today+5 not wholly covered by Darwin. On failure it publishes Darwin only and writes `schedule=failed` to `GITHUB_OUTPUT`. `timetableId` gains `-s<extract timestamp>` when SCHEDULE is used.
+- **Store layout**: `meta.layout = 'day-hash'`. Boards are in `tt:day:<id>:<date>` hashes, field = CRS, value = `encodeBoard` (gzip+base64). Index keys are unchanged. `lib/timetable.ts` reads both layouts (HGET+decode or GET+unpack). Retire handles both.
+- `lib/timetablePacking.ts`: `dayKey`, `encodeBoard`, `decodeBoard`, meta fields `sources`, `scheduleId`, `layout`. It now imports `node:zlib`, which is server-only use.
+- Workflow: NROD secrets, `--schedule`, and a final step that fails when `schedule != ok`. `npm test` now also runs `scripts/lib/*.test.mjs`.
+
+**Why:** six days as one key per board would be ~160 MiB per snapshot (320 MiB during retire) and ~30k commands a night, against Upstash free limits of 256 MB and 500k a month. Now ~60 MiB and ~135 commands.
+
+**Verified:** 205 tests; tsc. A fake Upstash REST server (scratch) took a publish over an old-layout snapshot, a same-input re-run, and a Darwin-only retire. `next dev` against it served a SCHEDULE day via `/api/v2/destinations` (`x-source: timetable`).
+
+**Not verified:** a real Actions run; the real store; the Darwin reference mapping on the real file.
+
+**Watch:** deploy order. The app must have the new reader before the job writes `day-hash`. Both land on the merge to main.
+
 ## 2026-12-14 12:58 — RTT exit stage 0 passed: Network Rail SCHEDULE matches RTT
 
 **What changed** (branch `rtt-replacement`)

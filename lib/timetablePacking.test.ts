@@ -3,6 +3,9 @@ import { test } from 'node:test';
 
 import {
   boardKey,
+  dayKey,
+  decodeBoard,
+  encodeBoard,
   coverageProblems,
   indexHas,
   judgeMissingBoard,
@@ -198,4 +201,29 @@ test('coverage names a needed day that is missing or only partly there', () => {
   assert.match(coverageProblems(meta, ['2026-09-27'])[0], /not covered/);
   // A snapshot from before the counts can only be checked for the dates themselves.
   assert.deepEqual(coverageProblems({ serviceDates: ['2026-09-24'] }, ['2026-09-24']), []);
+});
+
+test('a compressed board round-trips unchanged, and is a fraction of the size', () => {
+  const board = Array.from({ length: 200 }, (_, i) =>
+    departure({ dep: 300 + i, rid: `20261217C${String(10000 + i)}`, onward: [
+      { crs: 'LES', arr: 310 + i, canAlight: true },
+      { crs: 'FST', arr: 360 + i, canAlight: true },
+    ] })
+  );
+  const stored = encodeBoard(board);
+  assert.deepEqual(decodeBoard(stored), board);
+  assert.ok(stored.length < packBoard(board).length / 2);
+});
+
+test('a stored board can never read as a number or JSON', () => {
+  assert.ok(encodeBoard([departure()]).startsWith('H4sI'));
+  assert.ok(encodeBoard([]).startsWith('H4sI'));
+  assert.deepEqual(decodeBoard(encodeBoard([])), []);
+  assert.deepEqual(decodeBoard(null), []);
+});
+
+test('a day hash is keyed by snapshot and date, apart from the boards and the index', () => {
+  assert.equal(dayKey('20261214020500', '2026-12-17'), 'tt:day:20261214020500:2026-12-17');
+  assert.notEqual(dayKey('a', '2026-12-17'), dayKey('b', '2026-12-17'));
+  assert.notEqual(dayKey('a', '2026-12-17'), indexKey('a', '2026-12-17'));
 });

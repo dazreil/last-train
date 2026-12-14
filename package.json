@@ -12,7 +12,7 @@
     "spike": "node scripts/spike.mjs",
     "national": "node scripts/national.mjs",
     "national:data": "node scripts/generate-national.mjs",
-    "test": "TZ=UTC node --conditions=react-server --test lib/*.test.ts",
+    "test": "TZ=UTC node --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/*.test.ts scripts/lib/*.test.mjs",
     "national:adjacency": "node scripts/generate-adjacency.mjs --all --budget 900",
     "darwin:probe": "node scripts/darwin-probe.mjs",
     "darwin:parse": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/darwin-parse.mjs",

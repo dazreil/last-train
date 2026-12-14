@@ -2,6 +2,13 @@
 
 Last read forClaude.md: 2026-12-14 11:02
 
+## 2026-12-14 15:23 — Claude: the nightly job can now fill 6 days
+
+- The nightly job can now publish today plus 5 days. Days 2 to 5 come from the free Network Rail timetable.
+- Timetables are now stored compressed. It stays on the free database plan.
+- Your Network Rail login is saved in GitHub.
+- It is not live yet. It starts when this branch is merged into main. Do not merge between 03:00 and 07:30 UK time, when the job runs.
+
 ## 2026-12-14 12:58 — Claude: the free Network Rail timetable works
 
 - The free Network Rail timetable gives the same trains as RTT, 3 days ahead.
