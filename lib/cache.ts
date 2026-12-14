@@ -117,7 +117,11 @@ function createStore(maxEntries: number, namespace: string) {
   }
 
   function writeLocal<T>(key: string, value: T, storedAtMillis: number, expiresAtMillis: number): void {
-    if (store.size >= maxEntries) {
+    // A key saved again replaces itself, so it needs no room. Deleting it first also
+    // moves it to the end: Map.set on a key already present keeps its old place.
+    if (store.has(key)) {
+      store.delete(key);
+    } else if (store.size >= maxEntries) {
       // Map preserves insertion order, so the first key is the least recently used.
       const oldest = store.keys().next();
       if (!oldest.done) store.delete(oldest.value);
