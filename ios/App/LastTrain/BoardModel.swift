@@ -66,6 +66,28 @@ final class BoardModel {
     }
 
     /**
+     Drop an automatic step on to tomorrow once the clock has caught up with it.
+
+     `requestedDate` and `advancedFor` were only ever cleared by changing station or
+     direction, so a step the app took by itself lived for the whole life of the process
+     and was asked for again on every reload. Once it points at today or earlier it is
+     no longer "the next service day", and asking for it pins the board to a settled day.
+     A day you chose by hand is kept. Returns true when it dropped one, so the caller
+     knows a reload is due.
+     */
+    @discardableResult
+    func dropOvertakenStep() -> Bool {
+        guard !isBrowsing, let requestedDate,
+              requestedDate <= ServiceDay.currentServiceDate() else { return false }
+        self.requestedDate = nil
+        advancedFor = nil
+        return true
+    }
+
+    /// The station-and-direction pair the automatic step is remembered against.
+    private var stamp: String { "\(station?.crs ?? "-"):\(direction.rawValue)" }
+
+    /**
      What is around you, after the nearest-station button.
 
      Kept rather than discarded once the field is filled, because the nearest station by
@@ -243,10 +265,9 @@ final class BoardModel {
      than being browsed. It happens once per station and direction, so it cannot loop.
      */
     private func advancePastSpentDay() async {
-        guard let board, let station else { return }
+        guard let board, station != nil else { return }
         guard board.date == ServiceDay.currentServiceDate() else { return }
 
-        let stamp = "\(station.crs):\(direction.rawValue)"
         guard advancedFor != stamp else { return }
         guard Board.isServiceDaySpent(lastDeparture: board.lastTrain?.depInstant) else { return }
 
@@ -420,6 +441,16 @@ final class BoardModel {
      */
     var dayIndex: Int { isBrowsing ? daysAhead : 0 }
 
+    /**
+     Whether there is a way back to offer.
+
+     True whenever the board is not showing the service day in progress, **however it got
+     there**. That is the difference from `dayIndex > 0`: the app steps on to tomorrow by
+     itself when a day runs out, and `dayIndex` is zero in that state, so keying the way
+     back on it left a wrong automatic step with no exit but force-quitting.
+     */
+    var canReturnToToday: Bool { shownDate != ServiceDay.currentServiceDate() }
+
     /// The service day each step of the walk lands on, today being step zero.
     func date(atStep step: Int) -> String? {
         ServiceDay.addDays(ServiceDay.currentServiceDate(), step)
@@ -453,16 +484,19 @@ final class BoardModel {
         Task { await load() }
     }
 
-    /// Back to wherever the app would put you if you had just opened it.
-    func returnToToday() {
-        resetDay()
-        Task { await load() }
-    }
+    /**
+     Back to the service day in progress.
 
-    private func resetDay() {
+     **The stamp is set, not cleared.** Cleared, the load below would find today spent
+     and `advancePastSpentDay` would step straight off it again: a button that visibly
+     did nothing. Set, the step counts as already made for this pair, so asking for today
+     lands on today. Changing station or direction still clears it.
+     */
+    func returnToToday() {
         requestedDate = nil
-        advancedFor = nil
         isBrowsing = false
+        advancedFor = stamp
+        Task { await load() }
     }
 
     /**

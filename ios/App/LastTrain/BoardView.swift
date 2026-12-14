@@ -206,7 +206,10 @@ struct BoardView: View {
                 fast.syncActivityState()
                 // Back in hand on the platform: reload if the board has aged or the service
                 // day has rolled under it, so it is never the stale times from your pocket.
-                if model.isStale {
+                // An automatic step on to tomorrow that the clock has caught up with is
+                // dropped first, so the reload asks for the day actually in progress.
+                let dropped = model.dropOvertakenStep()
+                if dropped || model.isStale {
                     if mode == .fast, let station = model.station {
                         await fast.load(at: station, direction: model.direction, refresh: true)
                     }

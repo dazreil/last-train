@@ -19,10 +19,13 @@ extension BoardView {
     var dayPagerSlots: some View {
         switch mode {
         case .last:
-            if model.dayIndex > 0 && !model.stepWrapsToToday { todayButton }
-            stepLabel(model.dayIndex == 0
-                ? "Today"
-                : ServiceDay.formatWeekday(model.shownDate) ?? "")
+            // `canReturnToToday`, not `dayIndex > 0`: the app also steps on to tomorrow by
+            // itself, and `dayIndex` is zero then. Keyed on it, a wrong automatic step had
+            // no way back, and the label said `Today` above tomorrow's trains.
+            if model.canReturnToToday && !model.stepWrapsToToday { todayButton }
+            stepLabel(model.canReturnToToday
+                ? ServiceDay.formatWeekday(model.shownDate) ?? ""
+                : "Today")
             stepButton(
                 label: model.stepWrapsToToday
                     ? "Today"
