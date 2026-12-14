@@ -4,8 +4,10 @@ import { test } from 'node:test';
 import {
   callsKey,
   getCachedCalls,
+  getCachedLineUp,
   getCachedLocations,
   setCachedCalls,
+  setCachedLineUp,
   setCachedLocations,
 } from './cache.ts';
 
@@ -57,4 +59,37 @@ test('a Darwin stop list is kept per boarding station, so one station cannot ove
   assert.equal(callsKey('ab12cd', 'upm'), 'calls:ab12cd@UPM');
   assert.notEqual(callsKey('ab12cd', 'UPM'), callsKey('ab12cd', 'BSO'));
   assert.equal(callsKey('ab12cd', null), 'calls:ab12cd');
+});
+
+/**
+ * Saving a key that is already in a full store must not push a different key out.
+ *
+ * The write used to make room before it checked: with the store full, it threw out the
+ * oldest entry and then overwrote the existing key in place. One entry was lost for
+ * nothing, and the store shrank by one each time. The line-up store holds eight.
+ */
+test('saving an existing key in a full store keeps every other key', async () => {
+  const keys = Array.from({ length: 8 }, (_, i) => `overwrite-${i}`);
+  for (const key of keys) await setCachedLineUp(key, key, 60);
+
+  await setCachedLineUp('overwrite-3', 'again', 60);
+
+  for (const key of keys) {
+    assert.notEqual(await getCachedLineUp(key), null, `${key} must still be cached`);
+  }
+  assert.equal((await getCachedLineUp<string>('overwrite-3'))?.value, 'again');
+});
+
+/** A saved key counts as just used, so new keys push out older ones first. */
+test('saving an existing key makes it the most recently used', async () => {
+  const keys = Array.from({ length: 8 }, (_, i) => `recency-${i}`);
+  for (const key of keys) await setCachedLineUp(key, key, 60);
+
+  await setCachedLineUp('recency-1', 'again', 60);
+  await setCachedLineUp('recency-new-a', 'new', 60);
+  await setCachedLineUp('recency-new-b', 'new', 60);
+
+  assert.notEqual(await getCachedLineUp('recency-1'), null, 'the key just saved must stay');
+  assert.equal(await getCachedLineUp('recency-0'), null, 'the oldest key goes first');
+  assert.equal(await getCachedLineUp('recency-2'), null, 'then the next oldest');
 });
