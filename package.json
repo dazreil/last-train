@@ -17,7 +17,8 @@
     "darwin:probe": "node scripts/darwin-probe.mjs",
     "darwin:parse": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/darwin-parse.mjs",
     "darwin:board": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/darwin-board.mjs",
-    "darwin:publish": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/darwin-publish.mjs"
+    "darwin:publish": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/darwin-publish.mjs",
+    "schedule:probe": "node scripts/schedule-probe.mjs"
   },
   "dependencies": {
     "@fontsource/doto": "^5.3.0",

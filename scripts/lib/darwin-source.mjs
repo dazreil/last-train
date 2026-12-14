@@ -92,15 +92,8 @@ export async function listBucket(client, ListObjectsV2Command, { bucket, prefix 
   return objects;
 }
 
-/**
- * The newest publish's timetable and reference, downloaded.
- *
- * Downloads land in the system temp directory. In CI that is the runner's disk
- * and disappears with it; on this machine it keeps a fifty-megabyte file out of
- * a repo that lives in iCloud Drive, where writing one is how the file provider
- * wedges and the next build hangs.
- */
-export async function fetchFromBucket({ outDir } = {}) {
+/** The bucket's client and listing, or a reason it cannot be read. */
+async function openBucket() {
   const config = bucketConfig();
   if (!config.bucket) throw new Error('DARWIN_S3_BUCKET is not set.');
   if (!config.accessKeyId || !config.secretAccessKey) {
@@ -122,7 +115,38 @@ export async function fetchFromBucket({ outDir } = {}) {
     );
   }
 
-  const parsed = objects.map((o) => parseDarwinKey(o.Key)).filter(Boolean);
+  return { config, client, GetObjectCommand, objects, parsed: objects.map((o) => parseDarwinKey(o.Key)).filter(Boolean) };
+}
+
+/**
+ * Only the newest reference file: the TIPLOC -> CRS table, a few megabytes.
+ *
+ * For `scripts/schedule-probe.mjs`, which reads Network Rail's timetable rather than
+ * Darwin's and needs Darwin only to name its stops. No pairing check, because there
+ * is no Darwin timetable to pair it with.
+ */
+export async function fetchReferenceFromBucket({ outDir } = {}) {
+  const { config, client, GetObjectCommand, parsed } = await openBucket();
+  const meta = pickBest(parsed, 'reference');
+  if (!meta) throw new Error('The bucket holds no reference file.');
+  const dir = outDir ?? join(tmpdir(), 'darwin-timetable');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, meta.name);
+  const body = (await client.send(new GetObjectCommand({ Bucket: config.bucket, Key: meta.key }))).Body;
+  await pipeline(body, createWriteStream(path));
+  return { path, stamp: meta.stamp };
+}
+
+/**
+ * The newest publish's timetable and reference, downloaded.
+ *
+ * Downloads land in the system temp directory. In CI that is the runner's disk
+ * and disappears with it; on this machine it keeps a fifty-megabyte file out of
+ * a repo that lives in iCloud Drive, where writing one is how the file provider
+ * wedges and the next build hangs.
+ */
+export async function fetchFromBucket({ outDir } = {}) {
+  const { config, client, GetObjectCommand, objects, parsed } = await openBucket();
   const wanted = [pickBest(parsed, 'timetable'), pickBest(parsed, 'reference')];
   if (!wanted[0] || !wanted[1]) {
     throw new Error('The bucket holds no complete publish: one timetable and one reference are needed.');

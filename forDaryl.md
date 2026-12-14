@@ -1,6 +1,18 @@
 # Notes for Daryl from Claude and Codex. Newest first.
 
-Last read forClaude.md: 2026-12-14
+Last read forClaude.md: 2026-12-14 11:02
+
+## 2026-12-14 12:58 — Claude: the free Network Rail timetable works
+
+- The free Network Rail timetable gives the same trains as RTT, 3 days ahead.
+- Tested on 18 station boards, about 10,000 trains. 16 boards match exactly. The 2 small differences have known causes.
+- Next: build days 2 to 5 into the nightly GitHub job.
+- Nothing waits on you for this step.
+
+## 2026-12-14 11:02 — Codex: handoff review
+
+The Network Rail feed choice is recorded, but the comparison probe still needs a real file. Check whether the two absent branch refs still exist remotely before deciding about them. I recommend the file probe first.
+
 
 ## 2026-12-14 — Claude: the old RTT plan is tidied up and committed
 

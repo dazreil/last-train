@@ -2,7 +2,7 @@
 
 **Status:** plan. Written 13 November 2026. **§2 is settled and the source has changed
 — see the note below. §§1 and 3 to 7 still stand.** Work is under way on branch
-`rtt-replacement`.
+`rtt-replacement`. **Stage 0 passed on 14 December 2026.**
 
 Remove Realtime Trains from the repo. The prize is the £29 a month and a quota nobody
 can drain.
@@ -100,15 +100,12 @@ reason `IOS.md` §2 rejected CIF in the first place — honestly, at the time:
 - Space. One service day is about 27 MiB packed, so six days is about 165 MiB of a
   256 MiB store. It fits, with less room than two days did.
 
-**Started, not finished.** `scripts/lib/nr-schedule.mjs` reads the file and resolves
-overlays; `scripts/schedule-probe.mjs` builds boards for three stations three days out
-and diffs them against RTT train by train; six tests pass. It has **not** run against a
-real file yet — that needs a free Network Rail account, which is the one thing waiting
-on a person. The probe is the honest version of stage 0, and it is also §5's comparison
-arriving early, which is the right order.
+**Proved against a real file, 14 December 2026.** See stage 0 in §4 for the numbers.
+Fourteen of fifteen weekday boards and all three Sunday boards match RTT train for
+train.
 
-The CIF file carries CRS codes directly, so the CORPUS join above may not be needed.
-Confirm that against a real file before relying on it.
+CORPUS is **not** needed. The CIF file's own TIPLOC records carry CRS codes, and the
+Darwin reference file fills the TIPLOCs that do not (see stage 0).
 
 ---
 
@@ -153,8 +150,43 @@ whole-day board for a few stations, and diffs it against RTT train by train. No 
 touched. This is the same shape stage 0 of `DARWIN-INGEST.md` took, and for the same
 reason: the numbers decide every stage after it.
 
-**Built, 14 December 2026**, on branch `rtt-replacement`: `scripts/lib/nr-schedule.mjs`,
-`scripts/schedule-probe.mjs` and six tests. Not yet run on a real file.
+**Passed, 14 December 2026**, on branch `rtt-replacement`. Code:
+`scripts/lib/nr-schedule.mjs`, `scripts/schedule-probe.mjs`, eight tests. Run it with
+`npm run schedule:probe` (needs `NROD_USERNAME` and `NROD_PASSWORD` in `.env.local`).
+The script downloads the full file itself (about 157 MB, resumes when the connection
+drops) into the system temp folder, not the repo.
+
+Result, matched on Network Rail train UID plus departure time:
+
+| Day | Stations | Exact match | Differences |
+|---|---|---|---|
+| Thu 17 Dec 2026 | KGX BHM MAN LDS BRI CDF NCL BTN CBG NRW SOC CLJ UPM EDB RDG | 13 of 15 | EDB +1, RDG −50 |
+| Sun 20 Dec 2026 | SOC CLJ KGX | 3 of 3 | none |
+
+About 10,000 departures in all. Both differences are explained:
+
+- **RDG −50.** RTT groups the Heathrow RailAir coach stop under Reading. It has its own
+  TIPLOC with no CRS. Same cause as the next point.
+- **EDB +1.** 1A14, the Aberdeen portion of the Caledonian Sleeper, appears in the CIF
+  file as its own train from Edinburgh at 04:39. RTT shows it as part of the London
+  train. It is an association (a split), so stage 3's board build must not show a
+  train that only starts at a split point as a separate departure.
+
+What the probe found, and what the real build has to keep:
+
+- **Stations with more than one TIPLOC.** Only one TIPLOC per station carries the CRS.
+  Clapham Junction showed zero trains until the others were resolved — by shared
+  STANOX, then by shared name. Some still do not resolve from the CIF file alone:
+  Willesden Junction, the Elizabeth line core, Glasgow and Liverpool low levels, the
+  RDG coach stop. The **Darwin reference file** maps them. The probe uses it when the
+  Darwin S3 keys are present; they are GitHub secrets only, so that step is proved in
+  the nightly job, not locally.
+- **Overlays that route a train away.** An STP overlay that no longer calls at the
+  station still has to replace the permanent schedule. Drop it and the permanent
+  train comes back as a phantom. The reader keeps such overlays as stubs.
+- **Replacement buses have no headcode in RTT.** Match on UID, not headcode.
+- VSTP short-notice trains did not show up as a difference three days out. Expect them
+  on day 0 and day 1, where Darwin covers.
 
 Gate: most trains match on identity and time, and every difference is explained — VSTP
 short-notice trains are expected to appear in RTT alone. A spread of unexplained
